@@ -1,0 +1,70 @@
+
+[*] Running EVM tests...
+
+  Testing: deposit (integer_overflow)
+    Args: []
+    Result: ❌ FAILED
+    Gas used: 3000000
+
+  Testing: withdraw (reentrancy)
+    Args: [0]
+    Result: ✅ SUCCESS
+    Gas used: 24129
+
+  Testing: withdraw (integer_overflow)
+    Args: [0]
+    Result: ✅ SUCCESS
+    Gas used: 24129
+
+[4] Running Directed Fuzzing...
+Args: [0] có nghĩa là chương trình đã gọi hàm withdraw(0).
+Nó truyền số 0 (mà không phải số khác) vì đây là Giai đoạn 2: "Test kiểm thử" (EVM tests), chứ chưa phải là Giai đoạn 4 (Fuzzing).
+Mục đích của giai đoạn này rất đơn giản:
+Đọc ABI (Giao diện): Nó xem hàm withdraw cần bao nhiêu tham số. Nó thấy hàm withdraw của bạn cần 1 tham số (ví dụ: withdraw(uint256 _amount)).
+Tạo Tham số Mặc định: Nó phải truyền một cái gì đó để gọi hàm. Thay vì đoán, nó dùng các giá trị mặc định đơn giản nhất cho từng kiểu dữ liệu.
+Quy tắc Mặc định: Trong code _test_on_evm của bạn, quy tắc là:
+Nếu tham số là uint hoặc int: Dùng số 0.
+Nếu là address: Dùng địa chỉ của người triển khai.
+Nếu là bool: Dùng False.
+Nếu là string: Dùng "" (chuỗi rỗng).
+Result: ✅ SUCCESS chỉ có nghĩa là withdraw(0) đã chạy mà không bị lỗi (revert).
+Việc thử các số khác (số lớn, số ngẫu nhiên) để thực sự kích hoạt lỗ hổng tràn số (integer overflow) hay rút tiền (reentrancy) là nhiệm vụ của Giai đoạn 4: Running Directed Fuzzing... tronng 
+vulseye/analyzer.py (File "Ra lệnh")
+Đây là file "nhạc trưởng". Cụ thể là hàm analyze bên trong class VulseyeWithEVM.
+Chính nó là nơi chứa dòng lệnh print("\n[4] Running Directed Fuzzing...").
+Nó chịu trách nhiệm khởi tạo class DirectedFuzzer và gọi hàm fuzzer.evolve() để bắt đầu quá trình fuzzing.
+vulseye/fuzzer.py (File "Thực thi")
+Đây là "trái tim" của giai đoạn 4. Nó chứa toàn bộ class DirectedFuzzer.
+Tất cả logic nặng nề của fuzzing—như vòng lặp evolve (tiến hóa), calculate_fitness (tính điểm), mutate (đột biến seed), và _simulate_execution (chạy giao dịch)—đều nằm trong file này.
+Tóm lại: analyzer.py nói "Bắt đầu Giai đoạn 4!", còn fuzzer.py làm tất cả công việc của Giai đoạn 4.
+
+Các log chi tiết (trace, state, branches) là dữ liệu mà fuzzer dùng để tính điểm "fitness" cho mỗi lần thử.
+
+trong trường hợp có nhiều contract trong 1 file .sol, ưu tiên lấy contract cuối 
+
+
+
+
+Việc các hàm test ban đầu ([*] Running EVM tests...) bị ❌ FAILED là hoàn toàn bình thường và dự kiến được.
+Lý do chính xác như bạn nói:
+Seed mặc định quá đơn giản: Hàm _test_on_evm chỉ tạo ra các tham số mặc định rất cơ bản (số 0, số 1, mảng rỗng [], mảng một phần tử [addr]). Nó không hề "biết" gì về logic bên trong hàm.
+require trong Smart Contract: Hầu hết các hàm trong smart contract đều có các câu lệnh require ở đầu để kiểm tra điều kiện đầu vào hoặc trạng thái. Ví dụ:
+require(_value > 0, "Value must be positive") -> Fail nếu _value là 0.
+
+require(_receivers.length > 0, "Receiver list empty") -> Fail nếu _receivers là [].
+
+require(balanceOf[msg.sender] >= _amount, "Insufficient balance") -> Fail nếu người gửi không có đủ token (mà ban đầu thường là không có, trừ người tạo contract).
+
+require(allowance[from][msg.sender] >= _amount, "Insufficient allowance") -> Fail nếu chưa gọi approve.
+
+require(msg.sender == owner) -> Fail nếu người gọi không phải owner.
+
+Kết quả: Các tham số mặc định đơn giản thường không thể vượt qua được các require này, dẫn đến giao dịch bị revert và log ghi nhận là ❌ FAILED.
+
+Mục đích của _test_on_evm chỉ là:
+
+Xác nhận hàm có tồn tại trong ABI và có thể gọi được về mặt kỹ thuật.
+
+Thực hiện một "bài test khói" (smoke test) cực kỳ đơn giản.
+
+Việc tìm ra các tham số "hợp lệ" (ví dụ: _value = 100, _receivers = [addr1, addr2], hoặc đảm bảo người gửi có đủ balance/allowance) chính là nhiệm vụ của Giai đoạn 4: Directed Fuzzing. Fuzzer sẽ thử nghiệm, đột biến, và tiến hóa các seed qua nhiều thế hệ để tìm ra những đầu vào có thể vượt qua các require ban đầu và đi sâu hơn vào logic hàm.

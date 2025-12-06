@@ -1,0 +1,25 @@
+# Python virtual environments & installed packages
+Lib/
+Scripts/
+venv/
+.venv/
+env/
+
+# Caches & compiled files
+__pycache__/
+*.pyc
+
+# Binary / big files
+*.dll
+*.pkl
+*.pt
+*.pth
+*.whl
+
+# IDE / OS
+.vscode/
+.idea/
+*.log
+.github
+node_modules/@openzeppelin
+vulseye_data
